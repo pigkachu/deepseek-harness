@@ -318,6 +318,7 @@ pi-ai 事件变成 harness 的推理、文本、工具调用、用量与 finish 
 - **内联音频与视频只在 user 与工具结果消息中被接受**——同样的两条转换路径不会把它们带到其他位置。
 - **视频上传路由尚未实现**——Kimi 只接受已上传的 `ms://` 文件 id，这需要在请求前完成一次异步上传；在此之前该路由拒绝视频，而不是内联它无法发送的字节。
 - **媒体矩阵有一部分尚未验证**——所有 GLM 或中转形状都不在编码器表中，因此这些路由拒绝音频或视频而不是猜测。只有探针才能把一条路由移进表中。
+- **提供方可能收到音频却不使用它**——百炼的 omni 路由会为一段音频计 `audio_tokens`，而当同一请求还带工具列表时，模型并不消费它：同一份请求体去掉 `tools` 后能描述纯音，保留 `tools` 时则回答只看到了文字。语音类音频两种情况都能正确转写，所以问题不在传输层，本适配器设置的任何字段也改变不了结果。
 - **提供方 HTTP 状态不可用**——pi-ai 错误事件不跨提供方暴露稳定 HTTP 状态，失败按错误文本分类。信息以 4xx 或 5xx 状态码开头时（Anthropic 与 OpenAI SDK 的错误即如此），状态码规则只读取该状态码。其他格式（如 `Mistral API error (<status>): <body>`）仍会匹配信息中任意位置引用的状态码；配额、限流与无效请求的措辞规则读取整条信息，因此网关在 5xx 响应体中转述上游的 `insufficient_quota` 或 `invalid_request_error` 时，会分类为不重试的 `QUOTA` 或 `INVALID_REQUEST`。
 - **重试策略由提供方自有，而非 SDK 重试**——pi-ai SDK 重试保持禁用，因此持久 agent（智能体）步骤与 `llm/retry` 事件拥有每个可见尝试，直接 `ctx.llm.stream()` 调用仍是单次尝试。
 - **流式 JSON 工具调用参数避免逐 delta 重复解析**——安装的 pi-ai 带有 [`patches/@earendil-works__pi-ai@1.3.0.patch`](../../../patches/@earendil-works__pi-ai@1.3.0.patch)，它移除了每个流适配器中对整段累计参数 JSON 的逐 delta 重新解析（上游 [earendil-works/pi#9265](https://github.com/earendil-works/pi/issues/9265)）；未打补丁时，数 MB 的参数流会在事件循环上消耗 O(n²) CPU，并使进程内所有会话停滞。完成事件提供解析后的参数；Responses 可能在参数完成和输出项完成时分别解析。本适配器只读取 delta 字符串与最终参数。每次升级 pi-ai 时都要重新应用或撤销该补丁。
